@@ -1,0 +1,29 @@
+#!/usr/sbin/nft -f
+# Closes the way from the container of the service into the inner network. Load it on the HOST of the container, where
+# a taken-over container cannot change it (IPAddressDeny of the unit does nothing in many unprivileged containers).
+# This is the variant for a bridged container. For a routed one use "table inet" and "hook forward" and "iifname".
+define notify = "veth100i0"        # the host's end of the container's network interface
+define proxy = 192.0.2.10          # the proxy, when it runs on another machine
+define resolver = 192.0.2.53       # the DNS server of the container
+
+table bridge sentinel_notify_isolate
+delete table bridge sentinel_notify_isolate
+table bridge sentinel_notify_isolate {
+	chain from_notify {
+		# Answers to the proxy. A proxy inside the container that inner phones reach: add  tcp sport 443 accept
+		ip daddr $proxy tcp sport 5058 accept
+		ip daddr $resolver meta l4proto { tcp, udp } th dport 53 accept
+		ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 } drop
+		icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit } accept
+		ip6 daddr { fc00::/7, fe80::/10 } drop
+	}
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		iifname $notify jump from_notify
+	}
+	chain input {
+		# the host itself
+		type filter hook input priority filter; policy accept;
+		iifname $notify jump from_notify
+	}
+}
