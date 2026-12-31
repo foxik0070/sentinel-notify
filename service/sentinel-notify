@@ -1,0 +1,4 @@
+#!/bin/sh
+# Installed as /usr/bin/sentinel-notify.
+export SENTINEL_NOTIFY_CALLER_DIR="$PWD"
+cd /opt/sentinel-notify && exec venv/bin/python3 -E -B -m sentinel_notify "$@"

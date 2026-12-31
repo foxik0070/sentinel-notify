@@ -1,0 +1,5 @@
+# Tests and tools/ only; the service does not use them.
+pynacl>=1.5
+cryptography
+pytest
+pytest-asyncio
