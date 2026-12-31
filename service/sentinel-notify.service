@@ -1,0 +1,64 @@
+[Unit]
+Description=Sentinel Notify (encrypted notifications for phones)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+# The service tells systemd that it runs; a stuck one is restarted.
+WatchdogSec=60
+User=sentinel-notify
+Group=sentinel-notify
+WorkingDirectory=/opt/sentinel-notify
+ExecStart=/opt/sentinel-notify/venv/bin/python3 -E -B -m sentinel_notify serve
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=5
+
+# The only writable place: /var/lib/sentinel-notify.
+StateDirectory=sentinel-notify
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+RemoveIPC=yes
+LimitCORE=0
+
+# The service only answers, it never connects anywhere. When the proxy runs on another machine, allow its address in a
+# drop-in (systemctl edit sentinel-notify):  [Service]  IPAddressAllow=192.0.2.10
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+Nice=5
+CPUWeight=50
+IOWeight=50
+CPUQuota=100%
+MemoryHigh=128M
+MemoryMax=192M
+TasksMax=32
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target
