@@ -1,0 +1,2 @@
+# Capped: the limit of a phone's connection relies on the protocol class inside aiohttp.
+aiohttp>=3.13,<3.15
