@@ -1,0 +1,16 @@
+# HTTPS proxy for Sentinel Notify. Caddy gets the certificate itself and passes WebSocket and X-Forwarded-For on.
+# Caddy itself has no limit of requests per address (only its module caddy-ratelimit does); limit new connections in the firewall.
+notify.example.org {
+	request_body {
+		max_size 2MiB
+	}
+	@get method GET
+	request_body @get {
+		max_size 1
+	}
+	# Caddy reads the start of a body itself, so a slow sender does not hold a place in the service. More than the
+	# 8 KiB the service takes for a pairing.
+	reverse_proxy /v1/* 127.0.0.1:5058 {
+		request_buffers 16KB
+	}
+}

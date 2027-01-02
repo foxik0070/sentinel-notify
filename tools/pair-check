@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Checks an installation from outside: TLS, health, the key, a large body and a WebSocket through the proxy.
+
+    SENTINEL_NOTIFY_KEY=src_... tools/pair-check https://notify.example.org
+
+Without the variable it asks for the key (never give it as an argument). It pairs a test phone for the WebSocket and
+deletes it again; it sends no message to anybody. Needs only aiohttp."""
+import asyncio
+import base64
+import getpass
+import os
+import secrets
+import sys
+from urllib.parse import urlsplit
+
+import aiohttp
+
+BIG = 39000            # characters of one test box: 50 of them make a body just under 2 MB
+
+
+async def check(url, key):
+    source = {"Authorization": "Bearer " + key}
+
+    async def call(http, method, path, headers=None, **kw):
+        async with http.request(method, url + path, headers=headers, allow_redirects=False, **kw) as r:
+            if r.status != 200:
+                raise RuntimeError(f"{method} {path}: HTTP {r.status} {(await r.text())[:200]}")
+            return await r.json()
+
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as http:
+        await call(http, "GET", "/v1/health")
+        print("ok: TLS and health")
+        await call(http, "GET", "/v1/devices", source)
+        print("ok: the key is accepted")
+        nobody = [{"device": "0" * 16, "head": "{}", "box": "A" * BIG}] * 50
+        if len((await call(http, "POST", "/v1/messages", source, json={"messages": nobody}))["results"]) != 50:
+            raise RuntimeError("the large body did not arrive whole")
+        print("ok: a body of 2 MB passes")
+        code = (await call(http, "POST", "/v1/pairings", source, json={}))["code"]
+        public = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("=")
+        phone = await call(http, "POST", "/v1/pair", json={"code": code, "public_key": public, "name": "pair-check"})
+        try:
+            async with http.ws_connect(url + "/v1/ws", headers={"Authorization": "Bearer " + phone["key"]}) as ws:
+                if (await ws.receive_json(timeout=15)).get("t") != "state":
+                    raise RuntimeError("the WebSocket sent something else than the service does")
+            print("ok: the WebSocket passes")
+        finally:
+            await call(http, "DELETE", "/v1/devices/" + phone["device"], source)
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    url = sys.argv[1].rstrip("/")
+    parts = urlsplit(url)
+    if parts.scheme != "https" and parts.hostname not in ("127.0.0.1", "::1", "localhost"):
+        sys.exit("FAILED: the address must be https://")
+    key = os.environ.get("SENTINEL_NOTIFY_KEY") or getpass.getpass("Source key: ")
+    try:
+        asyncio.run(check(url, key.strip()))
+    except (aiohttp.ClientError, asyncio.TimeoutError, RuntimeError, ValueError, KeyError, TypeError) as e:
+        sys.exit(f"FAILED: {type(e).__name__}: {e}")
+
+
+if __name__ == "__main__":
+    main()
